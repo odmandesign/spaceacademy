@@ -1592,28 +1592,47 @@ function exam(){
 }
 
 // ---------- AI tutor ----------
+// Utanför Claude går Nova via en egen proxy (nova-worker/ i repot). Nyckeln finns bara där.
+const NOVA_URL="";
 let sample=null,askCtx=null,chat=[];
-if(window.claude&&window.claude.use)window.claude.use("sample").then(s=>{sample=s;if(tab==="ask")ask()}).catch(()=>{});
-function ask(){const o=askCtx?OBJ[askCtx]:null;
+const novaKey="rymd-nova-kod",getCode=()=>{try{return localStorage.getItem(novaKey)||""}catch(e){return ""}},setCode=v=>{try{v?localStorage.setItem(novaKey,v):localStorage.removeItem(novaKey)}catch(e){}};
+if(!NOVA_URL&&window.claude&&window.claude.use)window.claude.use("sample").then(s=>{sample=s;if(tab==="ask")ask()}).catch(()=>{});
+const NOVA_ERR={bad_code:"Koden stämmer inte. Be en vuxen om rätt kod.",rate_minute:"Många frågor på kort tid. Vänta en minut.",rate_day:"Nova har svarat på många frågor i dag. Fortsätt i morgon.",budget:"Nova har pausat. Säg till en vuxen.",too_long:"Frågan är för lång. Gör den lite kortare."};
+async function novaFetch(payload){const r=await fetch(NOVA_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({code:getCode()},payload))});
+  if(!r.ok){let e="upstream";try{e=(await r.json()).error||e}catch(_){}if(e==="bad_code")setCode("");const err=new Error(e);err.code=e;throw err}return r}
+function ask(){const o=askCtx?OBJ[askCtx]:null,live=!!(NOVA_URL||sample);
+  if(NOVA_URL&&!getCode()){const pg=page(`<div class="stack"><div class="stack-sm"><p class="eyebrow">AI-läraren</p><h1>Lås upp Nova</h1><p class="muted">Skriv koden du har fått av en vuxen. Du behöver bara göra det en gång på den här enheten.</p></div>
+    <ion-input id="code" type="password" autocomplete="off" label="Nova-kod" label-placement="floating" fill="outline"></ion-input>
+    <ion-button expand="block" id="codeGo">Lås upp</ion-button><ion-text color="danger"><p class="small" id="cerr"></p></ion-text></div>`);
+    const go2=async()=>{const v=String($("#code").value||"").trim();if(!v)return;setCode(v);$("#codeGo").disabled=true;
+      try{await novaFetch({check:true});ask()}catch(e){setCode("");$("#cerr").textContent=NOVA_ERR[e.code]||"Nova går inte att nå just nu. Försök igen senare.";$("#codeGo").disabled=false}};
+    on("#code","keydown",e=>{if(e.key==="Enter")go2()},pg);on("#codeGo","click",go2,pg);return}
   const pg=page(`<div class="stack"><div class="stack-sm"><p class="eyebrow">AI-läraren</p><h1>Ställ en fråga</h1><p class="muted">Fråga vad du vill om rymden.</p></div>
   ${o?`<ion-chip outline color="primary">Om: ${esc(o.name)}</ion-chip>`:""}
-  ${sample?"":`<ion-card><ion-card-content>AI-läraren fungerar inte här ännu. Skriv din fråga ändå, så sparas den och en vuxen kan se den. I nästa version får du svar direkt.</ion-card-content></ion-card>`}
+  ${live?"":`<ion-card><ion-card-content>AI-läraren fungerar inte här ännu. Skriv din fråga ändå, så sparas den och en vuxen kan se den.</ion-card-content></ion-card>`}
   <div class="chat" id="chat">${chat.map(m=>`<div class="msg ${m.role==="user"?"me":"ai"}">${esc(m.content)}</div>`).join("")}</div>
-  <ion-textarea id="q" label="Din fråga" label-placement="floating" fill="outline" auto-grow="true" rows="3" placeholder="Till exempel: Vad händer om man faller in i ett svart hål?"></ion-textarea>
-  <ion-button expand="block" id="send">${sample?"Fråga":"Spara frågan"}</ion-button>
-  ${synth&&sample?`<ion-button expand="block" fill="outline" id="readLast"><ion-icon slot="start" name="volume-high-outline"></ion-icon>Läs upp svaret</ion-button>`:""}</div>`);
+  <ion-textarea id="q" label="Din fråga" label-placement="floating" fill="outline" auto-grow="true" rows="3" maxlength="1000" placeholder="Till exempel: Vad händer om man faller in i ett svart hål?"></ion-textarea>
+  <ion-button expand="block" id="send">${live?"Fråga":"Spara frågan"}</ion-button>
+  ${synth&&live?`<ion-button expand="block" fill="outline" id="readLast"><ion-icon slot="start" name="volume-high-outline"></ion-icon>Läs upp svaret</ion-button>`:""}</div>`);
   on("#readLast","click",()=>{const m=[...chat].reverse().find(m=>m.role==="assistant");if(m)speak(m.content,null)},pg);
   on("#send","click",async()=>{const qEl=$("#q"),text=String(qEl.value||"").trim();if(!text)return;qEl.value="";
     const entry={q:text,a:null,t:Date.now(),ctx:askCtx};S.questions.push(entry);save();chat.push({role:"user",content:text});
     const ce=$("#chat"),me=document.createElement("div");me.className="msg me";me.textContent=text;ce.appendChild(me);
     const ai=document.createElement("div");ai.className="msg ai";ce.appendChild(ai);
-    if(!sample){ai.textContent="Frågan är sparad.";return}
+    if(!live){ai.textContent="Frågan är sparad.";return}
     ai.textContent="Tänker…";$("#send").disabled=true;
     const lit=Object.keys(S.lit).map(id=>OBJ[id].name);
-    const sys=`Du är AI-läraren i Rymdakademin, en svensk app för en nyfiken 11-åring som vill bli rymdforskare. Svara alltid på svenska, sakligt och respektfullt, som till en blivande forskare. Använd riktiga siffror och en vardaglig jämförelse. Högst 150 ord, korta stycken, ingen markdown. Säg tydligt vad som är säker kunskap, vad som är osäkert och vad ingen vet. Avsluta ibland med en kort motfråga. Håll dig till naturvetenskap och rymd. Om frågan rör hennes säkerhet eller mående, säg att hon ska prata med en vuxen hon litar på. Hon har utforskat: ${lit.join(", ")||"inget än"}.${o?` Hon frågar från ${o.name}.`:""}`;
-    const turns=chat.slice(-8).map(m=>({role:m.role,content:m.content}));if(turns[0].role!=="user")turns.shift();turns[0]={role:"user",content:sys+"\n\nFråga: "+turns[0].content};
-    try{const r=await sample(turns,{cache:false,onText:({text})=>{ai.textContent=text}});ai.textContent=r.text;chat.push({role:"assistant",content:r.text});entry.a=r.text;save()}
-    catch(err){const c=err&&err.code;ai.textContent=c==="not_granted"?"AI-läraren fick inte tillåtelse att svara. Frågan är sparad.":c==="rate_limited"?"Många frågor på kort tid. Vänta en minut.":"Svaret kom inte fram. Frågan är sparad.";chat.pop()}
+    const turns=chat.slice(-8).map(m=>({role:m.role,content:m.content}));if(turns[0].role!=="user")turns.shift();
+    try{let out="";
+      if(NOVA_URL){const r=await novaFetch({messages:turns,explored:lit,from:o?o.name:""}),rd=r.body.getReader(),dec=new TextDecoder();
+        for(;;){const {done,value}=await rd.read();if(done)break;out+=dec.decode(value,{stream:true});ai.textContent=out}
+        if(!out.trim())throw Object.assign(new Error("empty"),{code:"upstream"})}
+      else{const sys=`Du är Nova, AI-läraren i Rymdakademin, en svensk app för en nyfiken 11-åring som vill bli rymdforskare. Svara alltid på svenska, sakligt och respektfullt, som till en blivande forskare. Använd riktiga siffror och en vardaglig jämförelse. Högst 150 ord, korta stycken, ingen markdown. Säg tydligt vad som är säker kunskap, vad som är osäkert och vad ingen vet. Avsluta ibland med en kort motfråga. Håll dig till naturvetenskap och rymd. Om frågan rör hennes säkerhet eller mående, säg att hon ska prata med en vuxen hon litar på. Hon har utforskat: ${lit.join(", ")||"inget än"}.${o?` Hon frågar från ${o.name}.`:""}`;
+        turns[0]={role:"user",content:sys+"\n\nFråga: "+turns[0].content};
+        const r=await sample(turns,{cache:false,onText:({text})=>{ai.textContent=text}});out=r.text}
+      ai.textContent=out;chat.push({role:"assistant",content:out});entry.a=out;save()}
+    catch(err){const c=err&&err.code;ai.textContent=(NOVA_ERR[c]||(c==="not_granted"?"AI-läraren fick inte tillåtelse att svara.":c==="rate_limited"?NOVA_ERR.rate_minute:"Svaret kom inte fram."))+" Frågan är sparad.";chat.pop();
+      if(c==="bad_code")setTimeout(ask,1500)}
     $("#send").disabled=false},pg);
 }
 
