@@ -1,0 +1,10 @@
+# Används bara om du vill publicera med kommandot `npx wrangler deploy`.
+# Enklast är att klistra in worker.js i Cloudflares webbredigerare (se README.md).
+name = "nova"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+# Valfritt: exakt dagsgräns. Skapa en KV-namnrymd och fyll i dess id.
+# [[kv_namespaces]]
+# binding = "NOVA_KV"
+# id = "..."
